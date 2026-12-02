@@ -1,2 +1,2 @@
 # TuxDrop
-Minijuego basado en "Fod Drop" de Pou creado con Kontra.js
+Minijuego basado en "Food Drop" de Pou creado con Kontra.js
