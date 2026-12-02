@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tux Drop</title>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <div class="game-container">
+      <div id="hud">PUNTOS: 0 | VIDAS: 3</div>
+      <canvas id="gameCanvas" width="768" height="768"></canvas>
+    </div>
+
+    <!-- Carga de Kontra.js sin bundlers -->
+    <script src="https://unpkg.com/kontra@10.0.2/kontra.min.js"></script>
+    <script src="js/game.js"></script>
+  </body>
+</html>

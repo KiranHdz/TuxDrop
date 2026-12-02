@@ -1,0 +1,33 @@
+body {
+    background-image: url('../img/bg.png');
+    background-size: cover;      /* Ajusta la imagen para cubrir toda la pantalla sin deformarse */
+    background-position: center; /* Centra la imagen */
+    background-repeat: no-repeat;/* Evita que la imagen se repita como mosaico */
+    background-attachment: fixed;/* (Opcional) Fija el fondo al hacer scroll (efecto parallax) */
+}   
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+.game-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#hud {
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffeb3b;
+  letter-spacing: 2px;
+}
+
+canvas {
+  background-color: #000;
+  border: 4px solid #1919a6;
+  box-shadow: 0 0 20px rgba(25, 25, 166, 0.6);
+}
