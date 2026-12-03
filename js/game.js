@@ -1,6 +1,6 @@
-
-const { init, GameLoop, Sprite, initKeys, keyPressed, collides } = kontra;
+const { init, GameLoop, Sprite, SpriteSheet, initKeys, keyPressed, collides } = kontra;
 const { canvas } = init('gameCanvas');
+const ctx = canvas.getContext('2d');
 
 initKeys();
 
@@ -12,15 +12,28 @@ const STATE_GAME_OVER = 'GAME_OVER';
 
 // Constantes
 const TUX_WIDTH = 96;
-const TUX_HEIGHT = 117;
+const TUX_HEIGHT = 144;
+
 const TUX_START_X = 100;
-const TUX_START_Y = 550;
+const TUX_START_Y = 510;
+
 const VIDAS_INICIALES = 3;
 
-const ANIMATION1_TIME = 0.2;
-const ANIMATION2_TIME = 0.2;
-const ANIMATION3_TIME = 0.3;
+const TUX_FRAME_WIDTH = 64;
+const TUX_FRAME_HEIGHT = 96;
+const TUX_FRAME_STEP = 64;
 
+const EATING_ANIMATION_TIME = 0.4;
+const DAMAGE_ANIMATION_TIME = 0.3;
+
+const BASE_TUX_SPEED = 390;
+
+
+const STAR_BOOST_DURATION = 10;
+const STAR_SPEED_MULTIPLIER = 2;
+const STAR_POINTS = 500;
+
+const BASE_OBJECT_SPEED = 128;
 const ITEM_SIZE = 64;
 const ITEM_START_Y = 0;
 
@@ -32,15 +45,15 @@ const FLOOR_HEIGHT = 128;
 const FLOOR_X = 0;
 const FLOOR_Y = 650;
 
-const ASSETS_PATH = 'assets/';
+const ASSETS_PATH = 'assets/sprites/';
 const IMGS_PATH = 'img/';
 const GAME_FONT = '"Press Start 2P", monospace';
 
 const FOOD_ASSETS = ['burger.png', 'crab.png', 'Pizza.png', 'shrimp.png'];
 const POISON_ASSETS = ['bug.png', 'virus.png', 'windows.png'];
 const BOOST_ASSETS = ['soda.png', 'shield.png'];
-const STAR_ASSET = ['star.png'];
-const BOMB_ASSET = ['bomb.png'];
+const STAR_ASSETS = ['star.png'];
+const BOMB_ASSETS = ['bomb.png'];
 
 const TYPE_FOOD = 'FOOD';
 const TYPE_POISON = 'POISON';
@@ -48,52 +61,62 @@ const TYPE_BOOST = 'BOOST';
 const TYPE_STAR = 'STAR';
 const TYPE_BOMB = 'BOMB';
 
+const ASSETS_BY_TYPE = {
+  [TYPE_FOOD]: FOOD_ASSETS,
+  [TYPE_POISON]: POISON_ASSETS,
+  [TYPE_BOOST]: BOOST_ASSETS,
+  [TYPE_STAR]: STAR_ASSETS,
+  [TYPE_BOMB]: BOMB_ASSETS
+};
+
+const ITEM_POINTS = {
+  'burger.png': 30,
+  'crab.png': 15,
+  'Pizza.png': 25,
+  'shrimp.png': 5,
+  'soda.png': 20,
+  'star.png': STAR_POINTS
+};
+
 const FOOD_PERCENT = 0.45;
 const BOOST_PERCENT = 0.025;
 const STAR_PERCENT = 0.01;
 const BOMB_PERCENT = 0.03;
 
 const SPEED_INCREMENT = 18;
-const SPEED_INTERVAL = 10;
+const SPEED_INTERVAL = 15;
 
 const BASE_SPAWN_INTERVAL = 2;
-const MIN_SPAWN_INTERVAL = 0.8;
+const MIN_SPAWN_INTERVAL = 0.5;
 const SPAWN_INTERVAL_DECREASE = 0.12;
 
-const MAX_ITEMS_PER_SPAWN = 3;
+const MAX_ITEMS_PER_SPAWN = 4;
 const MAX_OBJECT_SPEED = 360;
 
-const HAZARD_HITBOX_WIDTH = 0.7;
+const HAZARD_HITBOX_WIDTH = 0.8;
 const HAZARD_HITBOX_HEIGHT = 0.4;
 const HAZARD_MIN_OVERLAP = 16;
 
 // Variables
 let gameState = STATE_MENU;
 
-let TUX_SPEED = 480;
+let TUX_SPEED = BASE_TUX_SPEED;
 let VIDAS = VIDAS_INICIALES;
-let OBJECT_SPEED = 128;
+let OBJECT_SPEED = BASE_OBJECT_SPEED;
 let POINTS = 0;
 
-let PIZZA_POINTS = 25;
-let BURGER_POINTS = 30;
-let SHRIMP_POINTS = 5;
-let CRAB_POINTS = 15;
-let SODA_POINTS = 20;
-
 let spawnTimer = 0;
-let gameOver = false;
 
 // Componentes
 let player;
 let background;
 let floor;
-let tuxImages;
 let menuImage;
 let gameoverImage;
 
-let eatingAnimation = null;
-let damageAnimation = null;
+let effectName = null;
+let effectTimer = 0;
+let starBoostTimer = 0;
 
 let difficultyTimer = 0;
 let nivel = 1;
@@ -120,8 +143,8 @@ async function loadItemImages() {
   const allAssets = FOOD_ASSETS.concat(
     POISON_ASSETS,
     BOOST_ASSETS,
-    STAR_ASSET,
-    BOMB_ASSET
+    STAR_ASSETS,
+    BOMB_ASSETS
   );
 
   for (const asset of allAssets) {
@@ -130,14 +153,17 @@ async function loadItemImages() {
 }
 
 // Creación de sprites
-function createPlayer(image) {
-  return Sprite({
+function createPlayer(spriteSheet) {
+  const tux = Sprite({
     x: TUX_START_X,
     y: TUX_START_Y,
     width: TUX_WIDTH,
     height: TUX_HEIGHT,
-    image
+    animations: spriteSheet.animations
   });
+
+  tux.playAnimation('idle');
+  return tux;
 }
 
 function createBackground(image) {
@@ -171,7 +197,7 @@ function createFallingObject(type, asset) {
 }
 
 // Lógica del jugador
-function movePlayer(dt) {
+function updatePlayer(dt) {
   if (keyPressed('arrowleft') || keyPressed('a')) {
     player.x -= TUX_SPEED * dt;
   }
@@ -179,42 +205,27 @@ function movePlayer(dt) {
   if (keyPressed('arrowright') || keyPressed('d')) {
     player.x += TUX_SPEED * dt;
   }
-}
 
-function limits() {
-  const rightLimit = canvas.width - player.width;
-
-  if (player.x < 0) {
-    player.x = 0;
-  }
-
-  if (player.x > rightLimit) {
-    player.x = rightLimit;
-  }
-}
-
-function updatePlayer(dt) {
-  movePlayer(dt);
-  limits();
+  player.x = Math.max(0, Math.min(player.x, canvas.width - player.width));
 }
 
 // Generación de objetos
 function randomItemType() {
-  const roll = Math.random();
+  const dado = Math.random();
 
-  if (roll < FOOD_PERCENT) {
+  if (dado < FOOD_PERCENT) {
     return TYPE_FOOD;
   }
 
-  if (roll < FOOD_PERCENT + BOOST_PERCENT) {
+  if (dado < FOOD_PERCENT + BOOST_PERCENT) {
     return TYPE_BOOST;
   }
 
-  if (roll < FOOD_PERCENT + BOOST_PERCENT + STAR_PERCENT) {
+  if (dado < FOOD_PERCENT + BOOST_PERCENT + STAR_PERCENT) {
     return TYPE_STAR;
   }
 
-  if (roll < FOOD_PERCENT + BOOST_PERCENT + STAR_PERCENT + BOMB_PERCENT) {
+  if (dado < FOOD_PERCENT + BOOST_PERCENT + STAR_PERCENT + BOMB_PERCENT) {
     return TYPE_BOMB;
   }
 
@@ -222,29 +233,7 @@ function randomItemType() {
 }
 
 function randomAssetFor(type) {
-  let assets;
-
-  switch (type) {
-    case TYPE_FOOD:
-      assets = FOOD_ASSETS;
-      break;
-
-    case TYPE_BOOST:
-      assets = BOOST_ASSETS;
-      break;
-
-    case TYPE_STAR:
-      assets = STAR_ASSET;
-      break;
-
-    case TYPE_BOMB:
-      assets = BOMB_ASSET;
-      break;
-
-    default:
-      assets = POISON_ASSETS;
-  }
-
+  const assets = ASSETS_BY_TYPE[type];
   const index = Math.floor(Math.random() * assets.length);
   return assets[index];
 }
@@ -303,82 +292,65 @@ function isConsumable(item) {
 }
 
 function isHazard(item) {
-  return item.type === TYPE_POISON
-    || item.type === TYPE_BOMB;
+  return !isConsumable(item);
 }
 
 // Efectos de consumibles
 function applyItemEffect(item) {
-  switch (item.asset) {
-    case 'burger.png':
-      POINTS += BURGER_POINTS;
-      break;
+  if (item.asset === 'shield.png') {
+    VIDAS += 1;
+    return;
+  }
 
-    case 'crab.png':
-      POINTS += CRAB_POINTS;
-      break;
+  POINTS += ITEM_POINTS[item.asset];
 
-    case 'Pizza.png':
-      POINTS += PIZZA_POINTS;
-      break;
+  if (item.type === TYPE_STAR) {
+    startStarBoost();
+  }
+}
 
-    case 'shrimp.png':
-      POINTS += SHRIMP_POINTS;
-      break;
+function startStarBoost() {
+  starBoostTimer = STAR_BOOST_DURATION;
+  TUX_SPEED = BASE_TUX_SPEED * STAR_SPEED_MULTIPLIER;
+  effectName = null;
+  effectTimer = 0;
+  player.playAnimation('star');
+}
 
-    case 'soda.png':
-      POINTS += SODA_POINTS;
-      break;
+function updateStarBoost(dt) {
+  if (starBoostTimer <= 0) {
+    return;
+  }
 
-    case 'shield.png':
-      VIDAS += 1;
-      break;
+  starBoostTimer = Math.max(0, starBoostTimer - dt);
 
-    case 'star.png':
-      // Aquí puedes implementar la inmunidad temporal.
-      break;
+  if (starBoostTimer === 0) {
+    TUX_SPEED = BASE_TUX_SPEED;
+    updateHud();
   }
 }
 
 // Efectos de peligros
 function applyHazardEffect(item) {
-  switch (item.type) {
-    case TYPE_POISON:
-      VIDAS -= 1;
-      startDamageAnimation();
-      break;
-
-    case TYPE_BOMB:
-      VIDAS -= 2;
-      startDamageAnimation();
-      break;
+  if (item.type === TYPE_BOMB) {
+    VIDAS -= 2;
+  } else {
+    VIDAS -= 1;
   }
+
+  startEffect('damage', DAMAGE_ANIMATION_TIME);
 
   if (VIDAS <= 0) {
     VIDAS = 0;
-    gameOver = true;
     gameState = STATE_GAME_OVER;
   }
 }
 
 // Animaciones de Tux
-function startEatingAnimation() {
-  eatingAnimation = {
-    frame: 1,
-    elapsed: 0
-  };
-
-  player.image = tuxImages.eat1;
-}
-
-function startDamageAnimation() {
-  eatingAnimation = null;
-
-  damageAnimation = {
-    elapsed: 0
-  };
-
-  player.image = tuxImages.damage;
+function startEffect(name, duration) {
+  effectName = name;
+  effectTimer = duration;
+  player.playAnimation(name);
 }
 
 // Colisión especial con peligros
@@ -414,23 +386,29 @@ function updateFallingObjects(dt) {
     item.y += OBJECT_SPEED * dt;
 
     if (isConsumable(item) && collides(player, item)) {
-      applyItemEffect(item);
-      updateHud();
-
       fallingObjects.splice(i, 1);
+      applyItemEffect(item);
 
-      if (!damageAnimation) {
-        startEatingAnimation();
+      if (starBoostTimer <= 0 && effectName !== 'damage') {
+        startEffect('eat', EATING_ANIMATION_TIME);
       }
 
+      updateHud();
       continue;
     }
 
-    if (isHazard(item) && hitsHazardUpperArea(item)) {
+    if (
+      starBoostTimer <= 0
+      && isHazard(item)
+      && hitsHazardUpperArea(item)
+    ) {
       fallingObjects.splice(i, 1);
-
       applyHazardEffect(item);
       updateHud();
+
+      if (gameState === STATE_GAME_OVER) {
+        return;
+      }
 
       continue;
     }
@@ -450,51 +428,39 @@ function isConsumableAbovePlayer(item) {
 
 // Actualización de animaciones
 function updatePlayerImage(dt) {
-  if (damageAnimation) {
-    damageAnimation.elapsed += dt;
-
-    if (damageAnimation.elapsed >= ANIMATION3_TIME) {
-      damageAnimation = null;
-      player.image = tuxImages.idle;
-    }
-
+  if (starBoostTimer > 0) {
     return;
   }
 
-  if (eatingAnimation) {
-    eatingAnimation.elapsed += dt;
+  if (effectTimer > 0) {
+    effectTimer -= dt;
 
-    if (
-      eatingAnimation.frame === 1
-      && eatingAnimation.elapsed >= ANIMATION1_TIME
-    ) {
-      eatingAnimation.frame = 2;
-      eatingAnimation.elapsed = 0;
-      player.image = tuxImages.eat2;
-    } else if (
-      eatingAnimation.frame === 2
-      && eatingAnimation.elapsed >= ANIMATION2_TIME
-    ) {
-      eatingAnimation = null;
-      player.image = tuxImages.idle;
+    if (effectTimer > 0) {
+      return;
     }
-
-    return;
   }
 
-  const itemAbovePlayer = fallingObjects.some(isConsumableAbovePlayer);
+  effectName = null;
 
-  player.image = itemAbovePlayer
-    ? tuxImages.above
-    : tuxImages.idle;
+  if (fallingObjects.some(isConsumableAbovePlayer)) {
+    player.playAnimation('above');
+  } else {
+    player.playAnimation('idle');
+  }
 }
 
 // HUD
 function updateHud() {
   const hud = document.getElementById('hud');
 
-  if (hud) {
-    hud.textContent = `NIVEL: ${nivel} | VIDAS: ${VIDAS} | PUNTOS: ${POINTS}`;
+  if (!hud) {
+    return;
+  }
+
+  hud.textContent = `NIVEL: ${nivel} | VIDAS: ${VIDAS} | PUNTOS: ${POINTS}`;
+
+  if (starBoostTimer > 0) {
+    hud.textContent += ' | ESTRELLA ACTIVA';
   }
 }
 
@@ -510,76 +476,54 @@ function renderPlaying() {
   player.render();
 }
 
+// Utilidades de dibujo
+function drawRect(color, x, y, width, height) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, width, height);
+}
+
+function drawText(text, y, color, font) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = color;
+  ctx.font = `${font} ${GAME_FONT}`;
+  ctx.fillText(text, canvas.width / 2, y);
+}
+
 // Pantalla de inicio
 function renderMenu() {
-  const ctx = canvas.getContext('2d');
+  const buttonLeft = canvas.width / 2 - 150;
 
   ctx.drawImage(menuImage, 0, 0, canvas.width, canvas.height);
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#0525a2';
-  ctx.fillRect((canvas.width/2)-150, 60, 300,40)
-  ctx.fillStyle = '#f9ec00';
-  ctx.font = `bold 36px ${GAME_FONT}`;
-  ctx.fillText('TUX_DROP', canvas.width / 2, 100);
+  drawRect('#0525a2', buttonLeft, 60, 300, 40);
+  drawText('TUX_DROP', 100, '#f9ec00', 'bold 36px');
 
-  ctx.fillStyle = '#ff0000';
-  ctx.fillRect(canvas.width / 2 - 150, 150, 300, 50);
-  ctx.fillStyle = '#fafafa';
-  ctx.font = `bold 20px ${GAME_FONT}`;
-  ctx.fillText('INICIAR', canvas.width / 2, 180);
+  drawRect('#ff0000', buttonLeft, 150, 300, 50);
+  drawText('INICIAR', 180, '#fafafa', 'bold 20px');
 
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(canvas.width / 2 - 150, 220, 300, 50);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `bold 20px ${GAME_FONT}`;
-  ctx.fillText('CREDITOS', canvas.width / 2, 250);
+  drawRect('#000000', buttonLeft, 220, 300, 50);
+  drawText('CREDITOS', 250, '#ffffff', 'bold 20px');
 }
 
 // Pantalla de créditos
 function renderCredits() {
-  const ctx = canvas.getContext('2d');
+  drawRect('#101820', 0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = '#101820';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-
-  ctx.font = `bold 36px ${GAME_FONT}`;
-  ctx.fillText('CREDITOS', canvas.width / 2, 150);
-
-  ctx.font = `16px ${GAME_FONT}`;
-  ctx.fillText('Desarrollado por:', canvas.width / 2, 250);
-  ctx.fillText('Kiran Isaac Hernández Flores', canvas.width / 2, 300);
-
-  ctx.fillStyle = '#00ff88';
-  ctx.font = `16px ${GAME_FONT}`;
-  ctx.fillText('VOLVER', canvas.width / 2, 450);
+  drawText('CREDITOS', 150, '#ffffff', 'bold 36px');
+  drawText('Desarrollado por:', 250, '#ffffff', '16px');
+  drawText('Kiran Isaac Hernández Flores', 300, '#ffffff', '16px');
+  drawText('VOLVER', 450, '#00ff88', '16px');
 }
 
 // Pantalla de GAME OVER
 function renderGameOver() {
-  const ctx = canvas.getContext('2d');
+  drawRect('#101820', 0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = '#101820';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawText('GAME OVER', 200, '#ff4444', 'bold 40px');
+  drawText(`PUNTOS: ${POINTS}`, 280, '#ffffff', '18px');
+  drawText('VOLVER AL MENU', 400, '#00ff88', 'bold 18px');
 
-  ctx.textAlign = 'center';
-
-  ctx.fillStyle = '#ff4444';
-  ctx.font = `bold 40px ${GAME_FONT}`;
-  ctx.fillText('GAME OVER', canvas.width / 2, 200);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `18px ${GAME_FONT}`;
-  ctx.fillText(`PUNTOS: ${POINTS}`, canvas.width / 2, 280);
-
-  ctx.fillStyle = '#00ff88';
-  ctx.font = `bold 18px ${GAME_FONT}`;
-  ctx.fillText('VOLVER AL MENU', canvas.width / 2, 400);
-
-  ctx.drawImage(gameoverImage, (canvas.width/2) - 183, canvas.height - 250)
+  ctx.drawImage(gameoverImage, canvas.width / 2 - 183, canvas.height - 250);
 }
 
 // Renderizado según estado
@@ -587,7 +531,11 @@ function renderGame() {
   const hud = document.getElementById('hud');
 
   if (hud) {
-    hud.style.display = gameState === STATE_PLAYING ? 'block' : 'none';
+    if (gameState === STATE_PLAYING) {
+      hud.style.display = 'block';
+    } else {
+      hud.style.display = 'none';
+    }
   }
 
   switch (gameState) {
@@ -613,22 +561,20 @@ function renderGame() {
 function restartGame() {
   VIDAS = VIDAS_INICIALES;
   POINTS = 0;
-
-  gameOver = false;
-
-  OBJECT_SPEED = 128;
+  OBJECT_SPEED = BASE_OBJECT_SPEED;
+  TUX_SPEED = BASE_TUX_SPEED;
+  starBoostTimer = 0;
   spawnTimer = 0;
   difficultyTimer = 0;
   nivel = 1;
 
   player.x = TUX_START_X;
-  player.y = TUX_START_Y;
-  player.image = tuxImages.idle;
+  player.playAnimation('idle');
 
   fallingObjects.length = 0;
 
-  eatingAnimation = null;
-  damageAnimation = null;
+  effectName = null;
+  effectTimer = 0;
 
   gameState = STATE_PLAYING;
 
@@ -671,6 +617,7 @@ const loop = GameLoop({
 
     updatePlayer(dt);
     updateSpawner(dt);
+    updateStarBoost(dt);
     updateFallingObjects(dt);
 
     if (gameState !== STATE_PLAYING) {
@@ -678,6 +625,7 @@ const loop = GameLoop({
     }
 
     updatePlayerImage(dt);
+    player.update(dt);
     updateDifficulty(dt);
   },
 
@@ -691,20 +639,28 @@ async function startGame() {
   await document.fonts.load(`16px ${GAME_FONT}`);
   menuImage = await loadImage('menu_bg.png', IMGS_PATH);
   gameoverImage = await loadImage('TUX_gameover.png');
-  tuxImages = {
-    idle: await loadImage('TUX_1.png'),
-    above: await loadImage('TUX_2.png'),
-    eat1: await loadImage('TUX_EAT1.png'),
-    eat2: await loadImage('TUX_EAT2.png'),
-    damage: await loadImage('TUX_DAMAGE.png')
-  };
+  const tuxSprites = await loadImage('Sprites.png');
+  const tuxSpriteSheet = SpriteSheet({
+    image: tuxSprites,
+    frameWidth: TUX_FRAME_WIDTH,
+    frameHeight: TUX_FRAME_HEIGHT,
+    spacing: (TUX_FRAME_STEP - TUX_FRAME_WIDTH) / 2,
+    margin: -(TUX_FRAME_STEP - TUX_FRAME_WIDTH) / 2,
+    animations: {
+      idle: { frames: 0, frameRate: 1 },
+      above: { frames: 1, frameRate: 1 },
+      eat: { frames: [2, 3], frameRate: 5 },
+      damage: { frames: 4, frameRate: 1 },
+      star: { frames: 5, frameRate: 1 }
+    }
+  });
 
   const bgImage = await loadImage('game_bg.png');
   const floorImage = await loadImage('floor.jpg');
 
   await loadItemImages();
 
-  player = createPlayer(tuxImages.idle);
+  player = createPlayer(tuxSpriteSheet);
   background = createBackground(bgImage);
   floor = createFloor(floorImage);
 
