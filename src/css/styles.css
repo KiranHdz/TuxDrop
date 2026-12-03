@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 body {
     background-image: url('../img/bg.png');
     background-size: cover;      /* Ajusta la imagen para cubrir toda la pantalla sin deformarse */
@@ -10,6 +11,7 @@ body {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  font-family: 'Press Start 2P', monospace;
 }
 
 .game-container {
